@@ -61,6 +61,7 @@ import com.facebook.react.uimanager.ReactClippingViewGroup
 import com.facebook.react.uimanager.ReactClippingViewGroupHelper.calculateClippingRect
 import com.facebook.react.uimanager.ReactOverflowViewWithInset
 import com.facebook.react.uimanager.ReactPointerEventsView
+import com.facebook.react.uimanager.ViewInvalidationBatch
 import com.facebook.react.uimanager.style.BorderRadiusProp
 import com.facebook.react.uimanager.style.BorderStyle
 import com.facebook.react.uimanager.style.LogicalEdge
@@ -159,6 +160,7 @@ public open class ReactViewGroup public constructor(context: Context?) :
       AccessibilityManager.AccessibilityStateChangeListener? =
       null
   private var focusOnAttach = false
+  private var lastForwardedInvalidationBatch = 0L
 
   internal var nativeBackgroundMap: ReadableMap? = null
   internal var nativeForegroundMap: ReadableMap? = null
@@ -663,6 +665,21 @@ public open class ReactViewGroup public constructor(context: Context?) :
     if (_removeClippedSubviews) {
       updateClippingRect()
     }
+  }
+
+  /**
+   * In one [ViewInvalidationBatch], the first forward marks all ancestors for redraw. A draw that
+   * clears the marks also clears this view. Thus while this view is dirty, its ancestors are marked.
+   */
+  @SuppressLint("MissingSuperCall")
+  @TargetApi(Build.VERSION_CODES.O)
+  override fun onDescendantInvalidated(child: View, target: View) {
+    val batch = ViewInvalidationBatch.current
+    if (batch != 0L && batch == lastForwardedInvalidationBatch && isDirty) {
+      return
+    }
+    lastForwardedInvalidationBatch = batch
+    super.onDescendantInvalidated(child, target)
   }
 
   override fun onAttachedToWindow() {

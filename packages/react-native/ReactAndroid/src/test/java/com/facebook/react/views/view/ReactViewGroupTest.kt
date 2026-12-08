@@ -9,6 +9,7 @@ package com.facebook.react.views.view
 
 import android.app.Activity
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.BlendMode
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -20,6 +21,7 @@ import com.facebook.react.internal.featureflags.ReactNativeFeatureFlags
 import com.facebook.react.internal.featureflags.ReactNativeFeatureFlagsDefaults
 import com.facebook.react.internal.featureflags.ReactNativeFeatureFlagsForTests
 import com.facebook.react.uimanager.HasElevatedDescendantCache
+import com.facebook.react.uimanager.ViewInvalidationBatch
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.Before
 import org.junit.Test
@@ -290,6 +292,45 @@ class ReactViewGroupTest {
     assertThat(outer.hasOverlappingRendering()).isTrue()
   }
 
+  @Test
+  fun `invalidation batch - forwards one descendant invalidation per batch`() {
+    val parent = InvalidationRecordingParent(context)
+    val rvg = ReactViewGroup(context)
+    val children = List(3) { View(context) }
+    parent.addView(rvg)
+    children.forEach { rvg.addView(it) }
+    rvg.layout(0, 0, 10, 10)
+    rvg.draw(Canvas(Bitmap.createBitmap(10, 10, Bitmap.Config.ARGB_8888)))
+
+    repeat(2) {
+      ViewInvalidationBatch.run { children.forEach { rvg.onDescendantInvalidated(it, it) } }
+    }
+    assertThat(parent.targets).containsExactly(children[0], children[0])
+
+    children.forEach { rvg.onDescendantInvalidated(it, it) }
+    assertThat(parent.targets).containsExactly(children[0], children[0], *children.toTypedArray())
+  }
+
+  @Test
+  fun `invalidation batch - forwards again after a draw in the batch`() {
+    val parent = InvalidationRecordingParent(context)
+    val rvg = ReactViewGroup(context)
+    val child = View(context)
+    parent.addView(rvg)
+    rvg.addView(child)
+    rvg.layout(0, 0, 10, 10)
+
+    ViewInvalidationBatch.run {
+      rvg.onDescendantInvalidated(child, child)
+      assertThat(rvg.isDirty).isTrue()
+      rvg.draw(Canvas(Bitmap.createBitmap(10, 10, Bitmap.Config.ARGB_8888)))
+      assertThat(rvg.isDirty).isFalse()
+      rvg.onDescendantInvalidated(child, child)
+    }
+
+    assertThat(parent.targets).containsExactly(child, child)
+  }
+
   // Mirrors the ViewManager mount/unmount hooks: attach/detach the child, then refresh the cache.
   private fun mount(parent: ReactViewGroup, child: View) {
     parent.addView(child)
@@ -323,6 +364,15 @@ class TestView(context: Context, yPos: Int) : View(context) {
 
 class TestParent(context: Context) : ViewGroup(context) {
   override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) = Unit
+}
+
+private class InvalidationRecordingParent(context: Context) : FrameLayout(context) {
+  val targets = mutableListOf<View>()
+
+  override fun onDescendantInvalidated(child: View, target: View) {
+    targets.add(target)
+    super.onDescendantInvalidated(child, target)
+  }
 }
 
 private class BlendModeReadCountingView(context: Context) : View(context) {

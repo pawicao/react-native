@@ -15,6 +15,7 @@ import com.facebook.react.bridge.UiThreadUtil
 import com.facebook.react.common.ReactConstants
 import com.facebook.react.common.annotations.VisibleForTesting
 import com.facebook.react.internal.ChoreographerProvider
+import com.facebook.react.uimanager.ViewInvalidationBatch
 import java.util.ArrayDeque
 
 /**
@@ -50,16 +51,18 @@ public class ReactChoreographer private constructor(choreographerProvider: Chore
           // Callbacks run once and are then automatically removed, the callback will
           // be posted again from postFrameCallback
           hasPostedCallback = false
-          for (i in callbackQueues.indices) {
-            val callbackQueue = callbackQueues[i]
-            val initialLength = callbackQueue.size
-            for (callback in 0 until initialLength) {
-              val frameCallback = callbackQueue.pollFirst()
-              if (frameCallback != null) {
-                frameCallback.doFrame(frameTimeNanos)
-                totalCallbacks--
-              } else {
-                FLog.e(ReactConstants.TAG, "Tried to execute non-existent frame callback")
+          ViewInvalidationBatch.run {
+            for (i in callbackQueues.indices) {
+              val callbackQueue = callbackQueues[i]
+              val initialLength = callbackQueue.size
+              for (callback in 0 until initialLength) {
+                val frameCallback = callbackQueue.pollFirst()
+                if (frameCallback != null) {
+                  frameCallback.doFrame(frameTimeNanos)
+                  totalCallbacks--
+                } else {
+                  FLog.e(ReactConstants.TAG, "Tried to execute non-existent frame callback")
+                }
               }
             }
           }
