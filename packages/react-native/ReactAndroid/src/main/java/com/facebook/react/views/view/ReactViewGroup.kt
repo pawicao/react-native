@@ -675,8 +675,19 @@ public open class ReactViewGroup public constructor(context: Context?) :
   @TargetApi(Build.VERSION_CODES.O)
   override fun onDescendantInvalidated(child: View, target: View) {
     val batch = ViewInvalidationBatch.current
+    val start = child === target
+    if (batch == 0L) {
+      ViewInvalidationBatch.outsideCalls++
+    } else {
+      ViewInvalidationBatch.calls++
+      if (start) ViewInvalidationBatch.starts++
+    }
     if (batch != 0L && batch == lastForwardedInvalidationBatch && isDirty) {
       return
+    }
+    if (batch != 0L) {
+      ViewInvalidationBatch.forwards++
+      if (start) ViewInvalidationBatch.startForwards++
     }
     lastForwardedInvalidationBatch = batch
     super.onDescendantInvalidated(child, target)

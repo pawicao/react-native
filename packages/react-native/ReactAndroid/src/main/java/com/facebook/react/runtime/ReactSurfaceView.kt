@@ -28,6 +28,7 @@ import com.facebook.react.uimanager.IllegalViewOperationException
 import com.facebook.react.uimanager.JSKeyDispatcher
 import com.facebook.react.uimanager.JSPointerDispatcher
 import com.facebook.react.uimanager.JSTouchDispatcher
+import com.facebook.react.uimanager.ViewInvalidationBatch
 import com.facebook.react.views.view.isEdgeToEdgeFeatureFlagOn
 import com.facebook.systrace.Systrace
 import java.util.Objects
@@ -257,5 +258,14 @@ public class ReactSurfaceView(context: Context?, internal val surface: ReactSurf
 
   private companion object {
     private const val TAG = "ReactSurfaceView"
+  }
+
+  override fun onDescendantInvalidated(child: View, target: View) {
+    if (ViewInvalidationBatch.current == 0L) {
+      ViewInvalidationBatch.outsideRootArrivals++
+    } else {
+      ViewInvalidationBatch.rootArrivals++
+    }
+    super.onDescendantInvalidated(child, target)
   }
 }
