@@ -694,7 +694,10 @@ public abstract class BaseViewManager<T extends View, C extends LayoutShadowNode
       float normalizedCameraDistance =
           sanitizeFloatPropertyValue(
               scale * scale * cameraDistance * CAMERA_DISTANCE_NORMALIZATION_MULTIPLIER);
-      view.setCameraDistance(normalizedCameraDistance);
+      float dpi = view.getResources().getDisplayMetrics().densityDpi;
+      if (view.getCameraDistance() != Math.abs(normalizedCameraDistance) / dpi * dpi) {
+        view.setCameraDistance(normalizedCameraDistance);
+      }
     }
 
     clearSkewAnimationMatrixIfActive(view);
