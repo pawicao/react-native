@@ -60,6 +60,9 @@ public abstract class BaseViewManager<T extends View, C extends LayoutShadowNode
 
   private static final int PERSPECTIVE_ARRAY_INVERTED_CAMERA_DISTANCE_INDEX = 2;
   private static final float CAMERA_DISTANCE_NORMALIZATION_MULTIPLIER = (float) Math.sqrt(5);
+  // View converts the camera distance before it keeps it, thus the value that it returns can
+  // differ in the last bits.
+  private static final float CAMERA_DISTANCE_RELATIVE_TOLERANCE = 1e-5f;
 
   private static final MatrixMathHelper.MatrixDecompositionContext sMatrixDecompositionContext =
       new MatrixMathHelper.MatrixDecompositionContext();
@@ -621,7 +624,7 @@ public abstract class BaseViewManager<T extends View, C extends LayoutShadowNode
       view.setRotationY(0);
       view.setScaleX(1);
       view.setScaleY(1);
-      view.setCameraDistance(0);
+      setCameraDistanceIfChanged(view, 0);
       clearSkewAnimationMatrixIfActive(view);
       return;
     }
@@ -641,7 +644,7 @@ public abstract class BaseViewManager<T extends View, C extends LayoutShadowNode
       view.setRotationY(0);
       view.setScaleX(1);
       view.setScaleY(1);
-      view.setCameraDistance(0);
+      setCameraDistanceIfChanged(view, 0);
       view.setAnimationMatrix(affine);
       // Tag value is the matrix itself so TouchTargetHelper can use it for hit testing -- View's
       // own getMatrix() does not compose mAnimationMatrix, so without this fallback the React
@@ -694,10 +697,19 @@ public abstract class BaseViewManager<T extends View, C extends LayoutShadowNode
       float normalizedCameraDistance =
           sanitizeFloatPropertyValue(
               scale * scale * cameraDistance * CAMERA_DISTANCE_NORMALIZATION_MULTIPLIER);
-      view.setCameraDistance(normalizedCameraDistance);
+      setCameraDistanceIfChanged(view, normalizedCameraDistance);
     }
 
     clearSkewAnimationMatrixIfActive(view);
+  }
+
+  // View.setCameraDistance invalidates the View even when the distance does not change, and
+  // animations set the same distance on every frame.
+  private static <T extends View> void setCameraDistanceIfChanged(@NonNull T view, float distance) {
+    float target = Math.abs(distance);
+    if (Math.abs(view.getCameraDistance() - target) > target * CAMERA_DISTANCE_RELATIVE_TOLERANCE) {
+      view.setCameraDistance(distance);
+    }
   }
 
   // setAnimationMatrix is called only on the transition out of a skew matrix; calling it
