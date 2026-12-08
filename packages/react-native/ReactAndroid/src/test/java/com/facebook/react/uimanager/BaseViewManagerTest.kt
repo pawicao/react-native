@@ -9,6 +9,7 @@
 
 package com.facebook.react.uimanager
 
+import android.content.Context
 import android.util.DisplayMetrics
 import android.view.View
 import android.view.View.OnFocusChangeListener
@@ -32,7 +33,9 @@ import com.facebook.react.views.scroll.ReactScrollViewManager
 import com.facebook.react.views.view.ReactViewGroup
 import com.facebook.react.views.view.ReactViewManager
 import com.facebook.testutils.shadows.ShadowArguments
+import com.facebook.testutils.shadows.ShadowSoLoader
 import java.util.Locale
+import kotlin.math.abs
 import org.assertj.core.api.Assertions
 import org.junit.After
 import org.junit.Before
@@ -45,7 +48,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
-@Config(shadows = [ShadowArguments::class])
+@Config(shadows = [ShadowArguments::class, ShadowSoLoader::class])
 @RunWith(RobolectricTestRunner::class)
 class BaseViewManagerTest {
   private lateinit var viewManager: BaseViewManager<ReactViewGroup, *>
@@ -474,6 +477,82 @@ class BaseViewManagerTest {
     Assertions.assertThat(view.elevation).isEqualTo(0f)
   }
 
+  @Test
+  fun testTransformsWithTheSameCameraDistanceSetItOnce() {
+    val recording = CameraDistanceRecordingView(themedReactContext)
+    for (densityDpi in listOf(160, 260, 420, 520, 640)) {
+      useScreenDensity(densityDpi)
+      recording.distances.clear()
+
+      applyTransform(recording, translateX(10.0))
+      applyTransform(recording, translateX(20.0))
+
+      Assertions.assertThat(recording.distances).hasSize(1)
+      Assertions.assertThat(recording.distances.single()).isNegative()
+      Assertions.assertThat(recording.cameraDistance)
+          .isCloseTo(-recording.distances.single(), Assertions.withinPercentage(0.001))
+    }
+  }
+
+  @Test
+  fun testPerspectiveChangeSetsTheNewCameraDistance() {
+    val recording = CameraDistanceRecordingView(themedReactContext)
+
+    applyTransform(recording, translateXWithPerspective(10.0, 500.0))
+    applyTransform(recording, translateXWithPerspective(10.0, 1000.0))
+
+    Assertions.assertThat(recording.distances).hasSize(2)
+    Assertions.assertThat(recording.cameraDistance)
+        .isCloseTo(abs(recording.distances.last()), Assertions.withinPercentage(0.001))
+  }
+
+  @Test
+  fun testNullTransformResetsTheCameraDistance() {
+    val recording = CameraDistanceRecordingView(themedReactContext)
+    applyTransform(recording, translateXWithPerspective(10.0, 800.0))
+
+    applyTransform(recording, null)
+
+    Assertions.assertThat(recording.distances).hasSize(2)
+    Assertions.assertThat(recording.cameraDistance).isEqualTo(0f)
+  }
+
+  @Test
+  fun testRecycledViewGetsTheCameraDistanceOfANewView() {
+    val fresh =
+        createView(JavaOnlyMap.of(ViewProps.TRANSFORM, translateXWithPerspective(20.0, 800.0)))
+    val recycled =
+        recycleView(JavaOnlyMap.of(ViewProps.TRANSFORM, translateXWithPerspective(10.0, 800.0)))
+    Assertions.assertThat(recycled.cameraDistance).isEqualTo(0f)
+
+    applyTransform(recycled, translateXWithPerspective(20.0, 800.0))
+
+    Assertions.assertThat(recycled.cameraDistance).isEqualTo(fresh.cameraDistance)
+  }
+
+  private fun applyTransform(view: ReactViewGroup, transform: JavaOnlyArray?) {
+    viewManager.updateProperties(
+        view,
+        ReactStylesDiffMap(JavaOnlyMap.of(ViewProps.TRANSFORM, transform)),
+    )
+  }
+
+  private fun translateX(translateX: Double): JavaOnlyArray =
+      JavaOnlyArray.of(JavaOnlyMap.of("translateX", translateX))
+
+  private fun translateXWithPerspective(translateX: Double, perspective: Double): JavaOnlyArray =
+      JavaOnlyArray.of(
+          JavaOnlyMap.of("perspective", perspective),
+          JavaOnlyMap.of("translateX", translateX),
+      )
+
+  private fun useScreenDensity(densityDpi: Int) {
+    val metrics = themedReactContext.resources.displayMetrics
+    metrics.densityDpi = densityDpi
+    metrics.density = densityDpi / DisplayMetrics.DENSITY_DEFAULT.toFloat()
+    DisplayMetricsHolder.setScreenDisplayMetrics(metrics)
+  }
+
   private fun recycleView(
       previousProps: JavaOnlyMap,
       beforeDrop: (ReactViewGroup) -> Unit = {},
@@ -502,4 +581,13 @@ class BaseViewManagerTest {
           null,
           JSResponderHandler(),
       )
+}
+
+private class CameraDistanceRecordingView(context: Context) : ReactViewGroup(context) {
+  val distances = mutableListOf<Float>()
+
+  override fun setCameraDistance(distance: Float) {
+    distances.add(distance)
+    super.setCameraDistance(distance)
+  }
 }
